@@ -1749,7 +1749,7 @@ class MdPetIntercorrenteProcessoRN extends MdPetProcessoRN
         try {
             $arquivos_enviados = PaginaSEIExterna::getInstance()->getArrItensTabelaDinamica($params['hdnTbDocumento']);
             foreach ($arquivos_enviados as $arquivo_enviado) {
-                @unlink(DIR_SEI_TEMP . '/' . $arquivo_enviado[7]);
+                @unlink(DIR_SEI_TEMP . '/' . basename($arquivo_enviado[7]));
             }
         } catch (\Throwable $e) {
             // Falha na limpeza nao impede o retorno do cadastro
@@ -2441,33 +2441,27 @@ class MdPetIntercorrenteProcessoRN extends MdPetProcessoRN
      *        $arquivos_enviados[12] recebe documento
      *        $arquivos_enviados[13] recebe nivelAcesso
      *        $arquivos_enviados[14] recebe formato
+     *
+     * RT-PET-040: só apaga o arquivo que a própria sessão externa enviou.
+     *
+     * @param string|array<int|string, string>|null $arquivos_enviado tabela inteira, linha da tabela ou null
+     * @param string $strDiretorio diretório dos arquivos temporários
+     * @return string
      */
-    public static function removerArquivoIntecorrenteTemp($arquivos_enviado)
+    public static function removerArquivoIntecorrenteTemp($arquivos_enviado, string $strDiretorio = DIR_SEI_TEMP)
     {
-        //se for varios mandado pelo hdn
-        if (is_string($arquivos_enviado)) {
-            $arquivos_enviados = PaginaSEIExterna::getInstance()->getArrItensTabelaDinamica($arquivos_enviado);
+        $arrLinhas = is_string($arquivos_enviado)
+            ? PaginaSEIExterna::getInstance()->getArrItensTabelaDinamica($arquivos_enviado)
+            : [$arquivos_enviado];
 
-            $xml = null;
-            foreach ($arquivos_enviados as $arquivo_enviado) {
-                $arquivo = DIR_SEI_TEMP . '/' . $arquivo_enviado[7];
-                if (file_exists($arquivo)) {
-                    unlink($arquivo);
-                    $xml = "<success>true</success>";
-                }
-            }
-        } else {
-            $arquivo = DIR_SEI_TEMP . '/' . $arquivos_enviado[7];
-            if (file_exists($arquivo)) {
-                unlink($arquivo);
-                $xml = "<success>true</success>";
+        $bolRemovido = false;
+        foreach ($arrLinhas as $arquivo_enviado) {
+            if (is_array($arquivo_enviado) && PeticionamentoIntegracao::removerArquivoUploadExterno((string) ($arquivo_enviado[7] ?? ''), $strDiretorio)) {
+                $bolRemovido = true;
             }
         }
 
-        if ($xml)
-            return $xml;
-
-        return "<success>false</success>";
+        return $bolRemovido ? "<success>true</success>" : "<success>false</success>";
     }
 
 
@@ -2485,16 +2479,21 @@ class MdPetIntercorrenteProcessoRN extends MdPetProcessoRN
      * $arquivos_enviados[10] recebe strComplemento,
      * $arquivos_enviados[11] recebe formatoDocumentoLbl,
      * $arquivos_enviados[12] recebe ''
+     *
+     * RT-PET-040: só apaga o arquivo que a própria sessão externa enviou.
+     *
+     * @param array<int|string, string>|string|null $arquivos_enviado linha da tabela de documentos
+     * @param string $strDiretorio diretório dos arquivos temporários
+     * @return string
      */
-    public static function removerArquivoTemp($arquivos_enviado)
+    public static function removerArquivoTemp($arquivos_enviado, string $strDiretorio = DIR_SEI_TEMP)
     {
-        $arquivo = DIR_SEI_TEMP . '/' . $arquivos_enviado[8];
-        if (file_exists($arquivo)) {
-            unlink($arquivo);
-            return "<success>true</success>";
+        if (!is_array($arquivos_enviado)
+            || !PeticionamentoIntegracao::removerArquivoUploadExterno((string) ($arquivos_enviado[8] ?? ''), $strDiretorio)) {
+            return "<success>false</success>";
         }
 
-        return "<success>false</success>";
+        return "<success>true</success>";
     }
 
 

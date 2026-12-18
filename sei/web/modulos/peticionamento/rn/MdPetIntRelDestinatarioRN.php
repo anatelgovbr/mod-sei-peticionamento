@@ -1034,6 +1034,19 @@ class MdPetIntRelDestinatarioRN extends InfraRN {
 
     public function getSituacaoUsuarioIntimacao($idDocumento, $idAcessoExterno)
     {
+        return $this->avaliarSituacaoUsuarioIntimacao($idDocumento, $idAcessoExterno, false);
+    }
+
+    /** Verifica o cumprimento geral sem montar a situação dos botões de cada intimação. */
+    public function temCumprimentoGeralUsuarioIntimacao(int|string $idDocumento, int|string $idAcessoExterno): bool
+    {
+        $arrSituacao = $this->avaliarSituacaoUsuarioIntimacao($idDocumento, $idAcessoExterno, true);
+        return ($arrSituacao['btn_cumprir'] ?? null) === 'cumprida_geral';
+    }
+
+    /** @return array<string, mixed>|null */
+    private function avaliarSituacaoUsuarioIntimacao(mixed $idDocumento, mixed $idAcessoExterno, bool $bolApenasCumprimentoGeral): ?array
+    {
         
         $objContatoLogado = (new MdPetIntAceiteRN())->retornaObjContatoIdUsuario(array(SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()));
         
@@ -1096,6 +1109,10 @@ class MdPetIntRelDestinatarioRN extends InfraRN {
                         if(is_numeric($destinatarioInfo['aceite']) && $destinatarioInfo['temPoderes']){
                             $destinatarioInfo['acao'] = 'responder';
                         }else if(!is_numeric($destinatarioInfo['aceite']) && $destinatarioInfo['temPoderes']){
+                            if ($bolApenasCumprimentoGeral) {
+                                // Um destinatário representado ainda pendente impede o cumprimento geral.
+                                return null;
+                            }
                             $destinatarioInfo['acao'] = 'aguardando';
                         }else if(is_numeric($destinatarioInfo['aceite']) && !$destinatarioInfo['temPoderes']){
                             $destinatarioInfo['acao'] = 'impedido';
@@ -1168,6 +1185,9 @@ class MdPetIntRelDestinatarioRN extends InfraRN {
             if(($qtdResponder + $qtdImpedido + $qtdAguardando + $qtdIncapaz) == $qtdDestinatarios){
 
                 $arrBotoes = $this->_definirSituacaoBotoes($qtdResponder, $qtdAguardando, $qtdImpedido, $qtdIncapaz, $qtdDestinatarios);
+                if ($bolApenasCumprimentoGeral) {
+                    return $arrBotoes;
+                }
 
                 $situacao['btn_responder']  = $arrBotoes['btn_responder'];
                 $situacao['btn_cumprir']    = $arrBotoes['btn_cumprir'];
@@ -1204,9 +1224,9 @@ class MdPetIntRelDestinatarioRN extends InfraRN {
             }
             
             return $situacao;
-            
         }
-        
+
+        return null;
     }
 
     /**

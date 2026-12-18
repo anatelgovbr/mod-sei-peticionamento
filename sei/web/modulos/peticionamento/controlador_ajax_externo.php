@@ -338,6 +338,9 @@ try{
 
 		case 'get_acoes_intimacao_lista':
 
+			// A lista dispara uma requisicao por linha; liberar a trava da sessao evita que fiquem enfileiradas ate o timeout do proxy_fcgi.
+			session_write_close();
+
 			$dataAttributes = $_POST['dataAttributes'];
 
 			if (!is_array($dataAttributes)) {
@@ -357,7 +360,10 @@ try{
 			$idProcesso 		= $_POST['dataAttributes']['idprocesso'];
 			$idIntimacao 		= $_POST['dataAttributes']['idintimacao'];
 			$idUsuarioExterno 	= $_POST['dataAttributes']['idusuariouxterno'];
-			$idDocCert 			= (new MdPetIntAceiteRN())->getIdCertidaoPorIntimacao(array($idIntimacao, SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()));
+
+			$idDocCertInt 		= (new MdPetIntAceiteRN())->getIdCertidaoPorIntimacao(array($idIntimacao, SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()));
+
+			$idDocCert 			= $idDocCertInt;
 
 			$strResultado 		= '';
 
@@ -373,7 +379,7 @@ try{
 				if (!is_null($idSituacao) && $idSituacao != MdPetIntimacaoRN::$INTIMACAO_PENDENTE) {
 
 					$docNum = '';
-					$idDocCert = (new MdPetIntAceiteRN())->getIdCertidaoPorIntimacao(array($idIntimacao, SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()));
+					$idDocCert = $idDocCertInt;
 
 					$strResultado .= (new MdPetIntCertidaoRN())->addIconeAcessoCertidao(array($docPrinc, $idIntimacao, $idAcExt, $idDocCert));
 
@@ -509,8 +515,6 @@ try{
 				exit;
 			}
 
-			break;
-
 			case 'get_acoes_protocolo_unico':
 
 				try {
@@ -539,12 +543,9 @@ try{
 					exit;
 				}
 
-			break;
-			
 		default:
 
 			throw new InfraException("A ação '".$acaoAjaxExterno."' não reconhecida pelo controlador AJAX externo.");
-			break;
 	}
   
 }catch(Exception $e){

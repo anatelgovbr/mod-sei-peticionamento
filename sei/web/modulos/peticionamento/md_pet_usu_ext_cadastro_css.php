@@ -53,6 +53,21 @@
 
     #divArquivo, #divArquivoEssencial, #divArquivoComplementar {
         height: 95px;
+        position: relative;
+    }
+
+    #ifrProgressofrmDocumentoPrincipal,
+    #ifrProgressofrmDocumentosEssenciais,
+    #ifrProgressofrmDocumentosComplementares {
+        width: calc(100% - 6rem);
+    }
+
+    #btnUploadCancelarfrmDocumentoPrincipal,
+    #btnUploadCancelarfrmDocumentosEssenciais,
+    #btnUploadCancelarfrmDocumentosComplementares {
+        /* A InfraPHP define left com base na largura inicial do campo. */
+        left: auto !important;
+        right: 0;
     }
 
     .drop-zone-style {

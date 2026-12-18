@@ -34,8 +34,6 @@ try {
         return;
     }
 
-    SessaoSEIExterna::getInstance()->removerAtributo('docPrincipalConteudoHTML');
-
     //=====================================================
     //INICIO - VARIAVEIS PRINCIPAIS E LISTAS DA PAGINA
     //=====================================================
@@ -48,6 +46,7 @@ try {
 
     //inclusao de script com o controle das ações principais da tela
     require_once('md_pet_usu_ext_cadastro_acoes.php');
+    $strTentativaDocPrincipal = MdPetDocPrincipalINT::iniciar($objTipoProcDTO);
 
 } catch (Exception $e) {
     PaginaSEIExterna::getInstance()->processarExcecao($e);

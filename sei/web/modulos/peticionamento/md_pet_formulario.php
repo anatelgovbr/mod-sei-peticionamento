@@ -15,13 +15,20 @@
         PaginaSEIExterna::getInstance()->setTipoPagina( InfraPagina::$TIPO_PAGINA_SIMPLES );
         SessaoSEIExterna::getInstance()->validarPermissao($_GET['acao']);
 	
-	    $idSerie = (isset($_GET['id_serie']) && $_GET['id_serie'] != -1) ? $_GET['id_serie'] : $_POST['hdnIdSerie'];
+        $strTentativaDocPrincipal = PaginaSEI::GET(MdPetDocPrincipalINT::PARAMETRO);
+        $idSerie = PaginaSEI::GET('id_serie');
 	    $objDocumentoDTO = new DocumentoDTO();
         $arrComandos = [];
   
         switch($_GET['acao']){
 
             case 'md_pet_formulario_gerar':
+                try {
+                    MdPetDocPrincipalINT::validarDocumento($strTentativaDocPrincipal, $idSerie, 'md_pet_formulario_gerar');
+                } catch (InfraException $e) {
+                    MdPetDocPrincipalINT::exibirRecusa($e);
+                    return;
+                }
     
                 $strTitulo = 'Gerar Formulário - Módulo Peticionamento Eletrônico - Acesso Externo';
     
@@ -116,15 +123,16 @@
                     try{
                         (new MdPetProcessoRN())->validarCamposFormulario($_POST);
                         //TODO: Possível risco de consumo excessivo de memória do servidor
-                        SessaoSEIExterna::getInstance()->setAtributo('docPrincipalConteudoHTML', $_POST);
+                        MdPetDocPrincipalINT::salvar($strTentativaDocPrincipal, $_POST);
                         echo "<script>window.close();</script>";
                     }catch(Exception $e){
                         PaginaSEI::getInstance()->processarExcecao($e);
                     }
                 }
     
-                if( SessaoSEIExterna::getInstance()->isSetAtributo('docPrincipalConteudoHTML') ){
-                    $_POST = SessaoSEIExterna::getInstance()->getAtributo('docPrincipalConteudoHTML');
+                $arrConteudoSalvo = MdPetDocPrincipalINT::obterConteudo($strTentativaDocPrincipal);
+                if ($arrConteudoSalvo !== null) {
+                    $_POST = $arrConteudoSalvo;
                 }
     
             break;
@@ -170,6 +178,12 @@ function inicializar(){
     infraEfeitoTabelas();
 }
 
+document.addEventListener('input', function (evento) {
+    if (evento.isTrusted && evento.target.closest('#frmTextoPadraoInternoCadastro')) {
+        window.opener?.postMessage('md_pet_documento_principal_alterado', window.location.origin);
+    }
+});
+
 function OnSubmitForm() {
     <?= $strJavascriptAtributos ?>
     return true;
@@ -180,7 +194,7 @@ function OnSubmitForm() {
 PaginaSEIExterna::getInstance()->fecharJavaScript();
 PaginaSEIExterna::getInstance()->fecharHead();
 
-$strLink = SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?id_serie=' . $_GET['id_serie'] . '&acao='.$_GET['acao'].'&acao_origem='.$_GET['acao']);
+$strLink = SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_formulario_gerar&acao_origem=md_pet_formulario_gerar&id_serie=' . $idSerie . '&' . MdPetDocPrincipalINT::PARAMETRO . '=' . $strTentativaDocPrincipal);
 
 ?>
     

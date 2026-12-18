@@ -186,43 +186,6 @@ class MdPetVincUsuarioExternoINT extends InfraINT
 
     }
 
-    public static function consultarDadosUsuario($dados)
-    {
-
-    	$xml = '';
-
-        if (isset($dados['hdnSelPessoaJuridica'])) {
-            //verifica se o procurador indicado já possui uma procuração naquele mesmo vinculo
-            if (self::_consultarExistenciaVinculo($dados)) {
-	            return '<dados><sucesso>0</sucesso></dados>';
-            }
-        }
-
-        $idContato = $dados['hdnIdUsuarioProcuracao'];
-
-        $objUsuarioRN = new UsuarioRN();
-        $objUsuarioDTO = new UsuarioDTO();
-        $objUsuarioDTO->retNumIdContato();
-        $objUsuarioDTO->retStrNomeContato();
-        $objUsuarioDTO->retStrSigla();
-        $objUsuarioDTO->retDblCpfContato();
-        $objUsuarioDTO->setNumIdContato($idContato);
-
-        $arrContato = $objUsuarioRN->consultarRN0489($objUsuarioDTO);
-
-        if (count($arrContato) > 0) {
-            $xml .= '<dados>';
-            $xml .= '<no-usuario>' . $arrContato->getStrNomeContato() . '</no-usuario>';
-            $xml .= '<ds-email>' . $arrContato->getStrSigla() . '</ds-email>';
-            $xml .= '<nu-cpf>' . InfraUtil::formatarCpf($arrContato->getDblCpfContato()) . '</nu-cpf>';
-            $xml .= '<sucesso>1</sucesso>';
-            $xml .= '</dados>';
-        }
-
-        return $xml;
-
-    }
-
     public static function consultarDadosUsuarioExternoProcuracao($dados)
     {
         $numIdContato = isset($dados['hdnIdUsuarioProcuracao']) ? $dados['hdnIdUsuarioProcuracao'] : null;
@@ -394,13 +357,11 @@ class MdPetVincUsuarioExternoINT extends InfraINT
                         $xml .= '<nu-cpf>' . $params['cpf'] . '</nu-cpf>';
                         $xml .= '<no-usuario>' . $objUsuarioDTO->getStrNome() . '</no-usuario>';
                         $xml .= '<nu-contato>' . $objUsuarioDTO->getNumIdContato() . '</nu-contato>';
-                        $xml .= '<sg-contato>' . $objUsuarioDTO->getStrSigla() . '</sg-contato>';
                         $xml .= '<sucesso>1</sucesso>';
                     } elseif ($objUsuarioDTO->getStrStaTipo() == UsuarioRN::$TU_EXTERNO_PENDENTE) {
                         $xml .= '<nu-cpf>' . $params['cpf'] . '</nu-cpf>';
                         $xml .= '<no-usuario>' . $objUsuarioDTO->getStrNome() . '</no-usuario>';
                         $xml .= '<nu-contato>' . $objUsuarioDTO->getNumIdContato() . '</nu-contato>';
-                        $xml .= '<sg-contato>' . $objUsuarioDTO->getStrSigla() . '</sg-contato>';
                         $xml .= '<mensagem>pendente</mensagem>';
                         $xml .= '<sucesso>1</sucesso>';
                     }
@@ -413,6 +374,24 @@ class MdPetVincUsuarioExternoINT extends InfraINT
 
         return $xml;
 
+    }
+
+    /**
+     * RT-PET-043: mostra só o começo do e-mail de login, que diferencia as contas do mesmo CPF sem expor o endereço.
+     * Exemplo: fulano@gmail.com vira fu***@gmail.com.
+     *
+     * @param string|null $strEmail sigla do usuário externo, que é o e-mail de login
+     * @return string
+     */
+    private static function mascararEmail(?string $strEmail): string
+    {
+        $strEmail = (string) $strEmail;
+        $numPosicaoArroba = strpos($strEmail, '@');
+        if ($numPosicaoArroba === false) {
+            return substr($strEmail, 0, 2) . '***';
+        }
+
+        return substr($strEmail, 0, min(2, $numPosicaoArroba)) . '***' . substr($strEmail, $numPosicaoArroba);
     }
 
     public static function consultarUsuarioValidoProcuracao($params)
@@ -449,7 +428,7 @@ class MdPetVincUsuarioExternoINT extends InfraINT
                 if ($usuarioDTO->getStrStaTipo() == UsuarioRN::$TU_EXTERNO && in_array($usuarioDTO->getNumIdContato(), $arrIdContatoAtivo)) {
                     $xml .= ' sucesso="1" ';
                     $xml .= ' id="' . $usuarioDTO->getNumIdContato() . '"';
-                    $xml .= ' descricao="' . $usuarioDTO->getStrNome() . ' (' . $usuarioDTO->getStrSigla() . ')"';
+                    $xml .= ' descricao="' . InfraString::formatarXML($usuarioDTO->getStrNome() . ' (' . self::mascararEmail($usuarioDTO->getStrSigla()) . ')') . '"';
                     $xml .= ' complemento="' . $params['cpf'] . '"';
                 } elseif ($usuarioDTO->getStrStaTipo() == UsuarioRN::$TU_EXTERNO) {
                     $xml .= ' sucesso="false" ';

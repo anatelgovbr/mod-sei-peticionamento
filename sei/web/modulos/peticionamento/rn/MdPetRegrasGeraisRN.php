@@ -227,22 +227,13 @@ class MdPetRegrasGeraisRN extends InfraRN
             return $msg;
         }
 
-        $objMdPetIntRelDestDTO = new MdPetIntRelDestinatarioDTO();
-        $objMdPetIntRelDestDTO->setNumIdUnidade($arrIds, InfraDTO::$OPER_IN);
-        $objMdPetIntRelDestDTO->setDthDataAceite(null, InfraDTO::$OPER_IGUAL);
-        $objMdPetIntRelDestDTO->retNumIdMdPetIntimacao();
-        $objMdPetIntRelDestDTO->retNumIdUnidade();
-        $objMdPetIntRelDestRN = new MdPetIntRelDestinatarioRN();
-        $existeobjMdPetIntRelDest = $objMdPetIntRelDestRN->contar($objMdPetIntRelDestDTO) > 0;
-
-        if ($existeobjMdPetIntRelDest) {
-            $objMdPetIntRelDest = $objMdPetIntRelDestRN->listar($objMdPetIntRelDestDTO);
-            $objMdPetIntRelDestDTO = $this->_prazoIntimacaoUnidade($objMdPetIntRelDest);
-
-            if(!empty($objMdPetIntRelDestDTO)) {
-                $msg = $this->_retornaMsgIntimacaoUnidadeDestinatario($objMdPetIntRelDestDTO, $acao);
-                return $msg;
-            }
+        if ($acao === 'desativar') {
+            $msg = $this->verificarIntimacoesNaDesativacao($arrObjUnidadeAPI, $arrIds);
+        } else {
+            $msg = $this->verificarIntimacoesNaExclusao($arrIds, $acao);
+        }
+        if ($msg !== '') {
+            return $msg;
         }
 
         $objMdPetIndispDocDTO = new MdPetIndisponibilidadeDocDTO();
@@ -272,6 +263,129 @@ class MdPetRegrasGeraisRN extends InfraRN
 
 
 
+    }
+
+    /** @param int[] $arrIds */
+    private function verificarIntimacoesNaExclusao(array $arrIds, string $acao): string
+    {
+        $objDestino = new MdPetIntRelDestinatarioDTO();
+        $objDestino->setNumIdUnidade($arrIds, InfraDTO::$OPER_IN);
+        $objDestino->setDthDataAceite(null, InfraDTO::$OPER_IGUAL);
+        $objDestino->retNumIdMdPetIntimacao();
+        $objDestino->retNumIdUnidade();
+        $objRN = new MdPetIntRelDestinatarioRN();
+        if (!$objRN->contar($objDestino)) {
+            return '';
+        }
+        $arrPendentes = $this->_prazoIntimacaoUnidade($objRN->listar($objDestino));
+        return $arrPendentes ? $this->_retornaMsgIntimacaoUnidadeDestinatario($arrPendentes, $acao) : '';
+    }
+
+    /**
+     * @param UnidadeAPI[] $arrUnidades
+     * @param int[] $arrIds
+     */
+    private function verificarIntimacoesNaDesativacao(array $arrUnidades, array $arrIds): string
+    {
+        $objDestino = new MdPetIntRelDestinatarioDTO();
+        $objDestino->setNumIdUnidade($arrIds, InfraDTO::$OPER_IN);
+        $objDestino->setStrSinAtivo('S');
+        $objDestino->retNumIdUnidade();
+        $objDestino->retNumIdMdPetIntimacao();
+        $objDestino->retNumIdMdPetIntRelDestinatario();
+        $objDestino->retDthDataAceite();
+        $objDestino->retStrNomeTipoRespostaAceita();
+        $objDestino->setOrdNumIdMdPetIntRelDestinatario(InfraDTO::$TIPO_ORDENACAO_ASC);
+        $numLote = 500;
+        $objDestino->setNumMaxRegistrosRetorno($numLote);
+        $objRN = new MdPetIntRelDestinatarioRN();
+        $arrBloqueadas = [];
+        $strHoje = InfraData::getStrDataAtual();
+
+        do {
+            $arrDestinos = $objRN->listar($objDestino);
+            $arrCumpridas = [];
+            foreach ($arrDestinos as $objDest) {
+                $numUnidade = $objDest->getNumIdUnidade();
+                if ($objDest->getDthDataAceite() === null) {
+                    $arrBloqueadas[$numUnidade] = true;
+                } elseif (in_array($objDest->getStrNomeTipoRespostaAceita(), ['E', 'F'], true)) {
+                    $arrCumpridas[$objDest->getNumIdMdPetIntRelDestinatario()] = $objDest;
+                }
+            }
+            if (count($arrBloqueadas) === count($arrIds)) {
+                break;
+            }
+            if ($arrCumpridas) {
+                $arrBloqueadas += $this->unidadesComRespostaPendente($arrCumpridas, $strHoje);
+            }
+            if (count($arrDestinos) < $numLote) {
+                break;
+            }
+            $objDestino->setNumIdMdPetIntRelDestinatario(end($arrDestinos)->getNumIdMdPetIntRelDestinatario(), InfraDTO::$OPER_MAIOR);
+        } while (count($arrBloqueadas) < count($arrIds));
+
+        $arrSiglas = [];
+        foreach ($arrUnidades as $objUnidade) {
+            if (isset($arrBloqueadas[$objUnidade->getIdUnidade()])) {
+                $arrSiglas[$objUnidade->getIdUnidade()] = $objUnidade->getSigla();
+            }
+        }
+        if (!$arrSiglas) {
+            return '';
+        }
+        sort($arrSiglas);
+        return "O módulo de Peticionamento e Intimação Eletrônicos impede a desativação das seguintes unidades com intimações pendentes de cumprimento ou de resposta:\n\n   - " . implode("\n   - ", $arrSiglas);
+    }
+
+    /**
+     * @param array<int, MdPetIntRelDestinatarioDTO> $arrCumpridas
+     * @return array<int, true>
+     */
+    private function unidadesComRespostaPendente(array $arrCumpridas, string $strHoje): array
+    {
+        $arrIds = array_keys($arrCumpridas);
+        $objTipo = new MdPetIntRelTipoRespDTO();
+        $objTipo->setNumIdMdPetIntimacao(array_unique(InfraArray::converterArrInfraDTO(array_values($arrCumpridas), 'IdMdPetIntimacao')), InfraDTO::$OPER_IN);
+        $objTipo->setStrSinAtivo('S');
+        $objTipo->retNumIdMdPetIntimacao();
+        $objTipo->retNumIdMdPetIntRelTipoResp();
+        $arrTipos = [];
+        foreach ((new MdPetIntRelTipoRespRN())->listar($objTipo) as $objRelacao) {
+            $arrTipos[$objRelacao->getNumIdMdPetIntimacao()][] = $objRelacao->getNumIdMdPetIntRelTipoResp();
+        }
+        if (!$arrTipos) {
+            return [];
+        }
+
+        $objResposta = new MdPetIntDestRespostaDTO();
+        $objResposta->setNumIdMdPetIntRelDestinatario($arrIds, InfraDTO::$OPER_IN);
+        $objResposta->retNumIdMdPetIntRelDestinatario();
+        $objResposta->retNumIdMdPetIntRelTipoResp();
+        $arrEncerradas = [];
+        foreach ((new MdPetIntDestRespostaRN())->listar($objResposta) as $objEnviada) {
+            $arrEncerradas[$objEnviada->getNumIdMdPetIntRelDestinatario()][$objEnviada->getNumIdMdPetIntRelTipoResp()] = true;
+        }
+
+        $objPrazo = $this->_retornaObjPadraoIntRelTipoRespDest($arrIds);
+        $objPrazo->retNumIdMdPetIntRelTipoResp();
+        foreach ((new MdPetIntRelTipoRespDestRN())->listar($objPrazo) as $objLimite) {
+            $strFim = $objLimite->getDthDataProrrogada() ?: $objLimite->getDthDataLimite();
+            if ($strFim && InfraData::compararDatas(substr($strFim, 0, 10), $strHoje) > 0) {
+                $arrEncerradas[$objLimite->getNumIdMdPetIntRelDest()][$objLimite->getNumIdMdPetIntRelTipoResp()] = true;
+            }
+        }
+
+        $arrBloqueadas = [];
+        foreach ($arrCumpridas as $numDest => $objDest) {
+            foreach ($arrTipos[$objDest->getNumIdMdPetIntimacao()] ?? [] as $numTipo) {
+                if (!isset($arrEncerradas[$numDest][$numTipo])) {
+                    $arrBloqueadas[$objDest->getNumIdUnidade()] = true;
+                    break;
+                }
+            }
+        }
+        return $arrBloqueadas;
     }
 
     // Retorna o Id's do MdPetIntimacao que ainda estão em curso

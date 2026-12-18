@@ -26,6 +26,7 @@ class PeticionamentoIntegracao extends SeiIntegracao
     public const MSG_XSS_ARQUIVO = "A operação não foi realizada por envolver conteúdo não permitido por restrição de segurança no arquivo '%s'. Revise o que está inserindo e tente novamente.";
     public const MSG_XSS_CAMPO = 'A operação não foi realizada por envolver conteúdo não permitido por restrição de segurança no texto do campo %s. Revise o que está inserindo e tente novamente.';
     public const MSG_CONTEUDO_NAO_PERMITIDO = 'A operação não foi realizada por envolver conteúdo não permitido por restrição de segurança. Revise o que está inserindo e tente novamente.';
+    public const ATRIBUTO_ARQUIVOS_UPLOAD_EXTERNO = 'md_pet_arquivos_upload_externo';
     public const MSG_ARQUIVO_INDISPONIVEL = 'Entre o carregamento dos arquivos e a conclusão passou-se muito tempo e o arquivo carregado não está mais disponível para concluir o Peticionamento. Feche essa janela e repita o procedimento do início.';
     public const MSG_INTIMACAO_PENDENTE_CUMPRIMENTO = "Existe intimação eletrônica dentro desse processo com pendência de cumprimento.\nClique para acessar o processo.";
     public const MSG_INTIMACOES_CUMPRIDAS = "Existe intimação eletrônica dentro desse processo e todas já estão cumpridas. Verifique se precisa Responder Intimação.\nClique para acessar o processo.";
@@ -55,7 +56,7 @@ class PeticionamentoIntegracao extends SeiIntegracao
 
     public function getVersao()
     {
-        return '5.0.0';
+        return '5.0.1';
     }
 
     public static function getIaMenorVersaoRequerida()
@@ -780,6 +781,31 @@ class PeticionamentoIntegracao extends SeiIntegracao
         return array_values(array_unique($normalizados));
     }
 
+    /**
+     * O JS da grade de documentos envia a linha como lista de textos ou a tabela inteira como texto; outro formato vira null.
+     *
+     * @param mixed $valor
+     * @return string|array<int|string, string>|null
+     */
+    private function normalizarTextoOuListaDeTextos(mixed $valor): string|array|null
+    {
+        if (is_string($valor)) {
+            return $valor;
+        }
+
+        if (!is_array($valor)) {
+            return null;
+        }
+
+        foreach ($valor as $item) {
+            if (!is_string($item)) {
+                return null;
+            }
+        }
+
+        return $valor;
+    }
+
     private function normalizarCpfCampo($valor)
     {
         if ($valor === null) {
@@ -828,10 +854,10 @@ class PeticionamentoIntegracao extends SeiIntegracao
 
         switch ($strAcaoAjax) {
             case 'md_pet_intercorrente_usu_ext_remover_upload_arquivo':
-                $xml = MdPetIntercorrenteProcessoRN::removerArquivoIntecorrenteTemp($_POST['hdnTbDocumento']);
+                $xml = MdPetIntercorrenteProcessoRN::removerArquivoIntecorrenteTemp($this->normalizarTextoOuListaDeTextos(PaginaSEI::POST('hdnTbDocumento')));
                 break;
             case 'md_pet_usu_ext_remover_upload_arquivo':
-                $xml = MdPetIntercorrenteProcessoRN::removerArquivoTemp($_POST['hdnTbDocumento']);
+                $xml = MdPetIntercorrenteProcessoRN::removerArquivoTemp($this->normalizarTextoOuListaDeTextos(PaginaSEI::POST('hdnTbDocumento')));
                 break;
             case 'md_pet_vinc_usu_ext_consulta_receita' :
                 $cnpjNormalizado = $this->normalizarCnpjCampo(isset($_POST['txtNumeroCnpj']) ? $_POST['txtNumeroCnpj'] : null);
@@ -860,9 +886,6 @@ class PeticionamentoIntegracao extends SeiIntegracao
 		        $_POST['cnpjNovaVinculacao'] = $cnpjNormalizado;
 		        $xml = MdPetVinculoINT::validarExistenciaVinculoCnpjOutroUsuarioMesmoCPF($_POST);
 		        break;
-            case 'md_pet_vinc_usu_ext_dados_usuario' :
-                $xml = MdPetVincUsuarioExternoINT::consultarDadosUsuario($_POST);
-                break;
             case 'md_pet_vinc_usu_ext_dados_usuario_externo' :
                 $xml = MdPetVincUsuarioExternoINT::consultarDadosUsuarioExterno($_POST);
                 break;
@@ -885,19 +908,6 @@ class PeticionamentoIntegracao extends SeiIntegracao
             //Verificação de Existencia de Procuração
             case 'md_pet_vinc_usu_ext_dados_usuario_externo_validar_procuracao' :
                 $xml = MdPetVincUsuarioExternoINT::validarExistenciaProcuracao($_POST);
-                break;
-            case 'md_pet_vinc_usu_ext_autocompletar' :
-                $objMdPetIntimacaoRN = new MdPetIntimacaoRN();
-                $post = $_POST;
-                $post['sessao_externa'] = 1;
-                $arrContatosDTO = $objMdPetIntimacaoRN->filtrarContatosPesquisaIntimacao($post);
-                if ($arrContatosDTO > 0) {
-                    $strOptions = MdPetContatoINT::getContatosNomeAutoComplete($arrContatosDTO);
-
-                    $xml = InfraAjax::gerarXMLItensArrInfraDTO($strOptions, 'IdContato', 'Nome', 'Email');
-                } else {
-                    $xml = '';
-                }
                 break;
             case 'md_pet_vinc_usu_ext_consulta_contato' :
                 $objMdPetContatoRN = new MdPetContatoRN();
@@ -1080,11 +1090,20 @@ class PeticionamentoIntegracao extends SeiIntegracao
                 return true;
 
             case 'md_pet_validar_documento_principal':
+                SessaoSEIExterna::getInstance()->validarLink();
+                SessaoSEIExterna::getInstance()->validarPermissao($strAcao);
+                try {
+                    $conteudo = MdPetDocPrincipalINT::obterConteudoParaAssinatura(
+                        PaginaSEI::GET(MdPetDocPrincipalINT::PARAMETRO), PaginaSEI::GET('id_tipo_procedimento'), false
+                    );
+                } catch (InfraException $e) {
+                    if (!$e->contemValidacoes()) {
+                        throw $e;
+                    }
 
-                $conteudo = '';
-
-                if (SessaoSEIExterna::getInstance()->isSetAtributo('docPrincipalConteudoHTML')) {
-                    $conteudo = SessaoSEIExterna::getInstance()->getAtributo('docPrincipalConteudoHTML');
+                    http_response_code(409);
+                    echo PaginaSEI::tratarHTML($e->__toString());
+                    return true;
                 }
 
                 echo !empty($conteudo) ? 'validado' : '';
@@ -3840,12 +3859,11 @@ class PeticionamentoIntegracao extends SeiIntegracao
                                 $intAnexo = $arrIntAnexo;
                                 $chaveIntAnexo = implode(',', $intAnexo);
                                 if (!isset($arrAceitePorIntimacoes[$chaveIntAnexo])) {
-                                    $arrAceitePorIntimacoes[$chaveIntAnexo] = $objMdPetAceiteRN->todasIntimacoesAceitas($intAnexo);
+                                    $arrAceitePorIntimacoes[$chaveIntAnexo] = $objMdPetAceiteRN->todasIntimacoesAceitas($intAnexo)['todasAceitas'] ?? false;
                                 }
-                                $todasIntAceit = $arrAceitePorIntimacoes[$chaveIntAnexo];
 
                                 //Se todas as intimações possuem aceite para o anexo  permite visualização
-                                if ($todasIntAceit['todasAceitas']) {
+                                if ($arrAceitePorIntimacoes[$chaveIntAnexo]) {
                                     $permissao = SeiIntegracao::$TAM_PERMITIDO;
                                 } else {
 
@@ -3853,8 +3871,7 @@ class PeticionamentoIntegracao extends SeiIntegracao
                                         throw new InfraException("Parâmetros IdProtocoloDaIntimacao e IdAcessoExterno não podem ser nulos");
                                     } else {
                                         // Verifica a situação do usuário logado perante os destinatários e o cumprimento das intimações as quais o documento está vinculado
-                                        $situacao = $objMdPetIntRelDestinatarioRN->getSituacaoUsuarioIntimacao($idProtocoloDaIntimacao, $idAcessoExterno);
-                                        if (in_array($situacao['btn_cumprir'], array('cumprida_geral'))) {
+                                        if ($objMdPetIntRelDestinatarioRN->temCumprimentoGeralUsuarioIntimacao($idProtocoloDaIntimacao, $idAcessoExterno)) {
                                             $permissao = SeiIntegracao::$TAM_PERMITIDO;
                                         }
                                     }
@@ -5167,9 +5184,10 @@ class PeticionamentoIntegracao extends SeiIntegracao
      * @param string $strCampoArquivo
      * @param bool $bolArquivoTemporarioIdentificado
      * @param string|null $strCampoComplemento campo de texto enviado junto ao arquivo
+     * @param string $strDiretorio diretório dos arquivos temporários
      * @return string retorno do infraUpload: "nome_upload#nome#tipo#tamanho#data#" ou "ERRO#mensagem"
      */
-    public static function processarUploadExterno(string $strCampoArquivo, bool $bolArquivoTemporarioIdentificado, ?string $strCampoComplemento = null): string
+    public static function processarUploadExterno(string $strCampoArquivo, bool $bolArquivoTemporarioIdentificado, ?string $strCampoComplemento = null, string $strDiretorio = DIR_SEI_TEMP): string
     {
         if ($strCampoComplemento !== null) {
             $strErro = self::validarXssComplementoUpload($strCampoComplemento);
@@ -5179,9 +5197,85 @@ class PeticionamentoIntegracao extends SeiIntegracao
         }
 
         ob_start();
-        PaginaSEIExterna::getInstance()->processarUpload($strCampoArquivo, DIR_SEI_TEMP, $bolArquivoTemporarioIdentificado);
+        PaginaSEIExterna::getInstance()->processarUpload($strCampoArquivo, $strDiretorio, $bolArquivoTemporarioIdentificado);
 
-        return self::validarArquivoUpload((string) ob_get_clean(), DIR_SEI_TEMP);
+        $strRetorno = self::validarArquivoUpload((string) ob_get_clean(), $strDiretorio);
+        if (str_starts_with($strRetorno, 'ERRO#')) {
+            return $strRetorno;
+        }
+
+        self::registrarArquivoUploadExterno(explode('#', $strRetorno)[0]);
+
+        return $strRetorno;
+    }
+
+    /**
+     * RT-PET-042: o arquivo temporário só serve à sessão externa que fez o upload. O nome que chega do navegador na
+     * remoção e na conclusão é conferido com esta lista, e não basta estar na área temporária. O nome com caminho é
+     * recusado antes da lista, para não depender só do formato do nome gravado no upload.
+     *
+     * @param string $strNomeArquivo nome do arquivo na área temporária
+     * @return bool
+     */
+    public static function isArquivoUploadExternoRegistrado(string $strNomeArquivo): bool
+    {
+        if ($strNomeArquivo === '' || $strNomeArquivo !== basename($strNomeArquivo)) {
+            return false;
+        }
+
+        return array_key_exists($strNomeArquivo, self::listarArquivosUploadExterno());
+    }
+
+    /**
+     * RT-PET-040: apaga da área temporária só o arquivo que a própria sessão externa enviou e retira o nome da lista.
+     *
+     * @param string $strNomeArquivo nome do arquivo na área temporária
+     * @param string $strDiretorio diretório dos arquivos temporários
+     * @return bool true quando o arquivo foi apagado
+     */
+    public static function removerArquivoUploadExterno(string $strNomeArquivo, string $strDiretorio = DIR_SEI_TEMP): bool
+    {
+        if (!self::isArquivoUploadExternoRegistrado($strNomeArquivo)) {
+            return false;
+        }
+
+        $arrArquivos = self::listarArquivosUploadExterno();
+        unset($arrArquivos[$strNomeArquivo]);
+        SessaoSEIExterna::getInstance()->setAtributo(self::ATRIBUTO_ARQUIVOS_UPLOAD_EXTERNO, $arrArquivos);
+
+        $strCaminho = $strDiretorio . '/' . $strNomeArquivo;
+        if (!is_file($strCaminho)) {
+            return false;
+        }
+
+        return unlink($strCaminho);
+    }
+
+    /**
+     * @param string $strNomeArquivo nome do arquivo na área temporária
+     * @return void
+     */
+    private static function registrarArquivoUploadExterno(string $strNomeArquivo): void
+    {
+        $arrArquivos = self::listarArquivosUploadExterno();
+        $arrArquivos[$strNomeArquivo] = 'S';
+
+        SessaoSEIExterna::getInstance()->setAtributo(self::ATRIBUTO_ARQUIVOS_UPLOAD_EXTERNO, $arrArquivos);
+    }
+
+    /**
+     * @return array<string, string> nome do arquivo na área temporária => S
+     */
+    private static function listarArquivosUploadExterno(): array
+    {
+        $objSessaoExterna = SessaoSEIExterna::getInstance();
+        if (!$objSessaoExterna->isSetAtributo(self::ATRIBUTO_ARQUIVOS_UPLOAD_EXTERNO)) {
+            return [];
+        }
+
+        $arrArquivos = $objSessaoExterna->getAtributo(self::ATRIBUTO_ARQUIVOS_UPLOAD_EXTERNO);
+
+        return is_array($arrArquivos) ? $arrArquivos : [];
     }
 
     /** Valida o arquivo temporário antes de devolver o resultado do upload à grade. */
@@ -5294,7 +5388,8 @@ class PeticionamentoIntegracao extends SeiIntegracao
     /**
      * RT-PET-026: antes da primeira etapa da conclusão, confere se cada arquivo carregado ainda está na área temporária. A
      * limpeza da área temporária pode apagar o arquivo entre o carregamento e a conclusão; sem a conferência, a leitura do
-     * arquivo falhava depois de gravar, e a conclusão era desfeita.
+     * arquivo falhava depois de gravar, e a conclusão era desfeita. O arquivo que a sessão externa não enviou também é
+     * recusado (RT-PET-042).
      *
      * @param array<string, string> $arrArquivos nome do arquivo temporário => nome exibido ao usuário
      * @param string $strDiretorio diretório dos arquivos temporários
@@ -5307,7 +5402,8 @@ class PeticionamentoIntegracao extends SeiIntegracao
             $strCaminhoArquivo = $strDiretorio . '/' . $strNomeTemporario;
             clearstatcache(true, $strCaminhoArquivo);
 
-            if ($strNomeTemporario === '' || realpath(dirname($strCaminhoArquivo)) !== realpath($strDiretorio) || !is_file($strCaminhoArquivo)) {
+            if ($strNomeTemporario === '' || realpath(dirname($strCaminhoArquivo)) !== realpath($strDiretorio) || !is_file($strCaminhoArquivo)
+                || !self::isArquivoUploadExternoRegistrado((string) $strNomeTemporario)) {
                 (new InfraException())->lancarValidacao(self::MSG_ARQUIVO_INDISPONIVEL);
             }
         }

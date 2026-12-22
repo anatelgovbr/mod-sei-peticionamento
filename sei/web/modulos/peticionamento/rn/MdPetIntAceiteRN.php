@@ -1016,7 +1016,7 @@ class MdPetIntAceiteRN extends InfraRN
 				$objUnidadeDTO = $unidadeRN->consultarRN0125($unidadeDTO);
 				
 				$arrAtividadeDTO = [];
-				if ($objUnidadeDTO->getStrSinAtivo() == 'S' && $objUnidadeDTO->getStrSinEnvioProcesso() == 'S') {
+				if ($objUnidadeDTO->getStrSinAtivo() == 'S') {
 					$arrAtividadeDTO = $objMdPetIntimacaoRN->verificarUnidadeAberta(array($objProcedimentoDTO, $objUnidadeDTO->getNumIdUnidade()));
 				}
 				
@@ -1211,82 +1211,50 @@ class MdPetIntAceiteRN extends InfraRN
         return $idCertidao;
     }
 
-    protected function todasIntimacoesAceitasConectado($arrIntimacoes)
+    /**
+     * Verifica os aceites antes de consultar os poderes de representação.
+     *
+     * @param array<int, int|string> $arrIntimacoes
+     * @return array{todasAceitas: bool, qntDestinatario: int}|null
+     */
+    protected function todasIntimacoesAceitasConectado(array $arrIntimacoes): ?array
     {
-        $todasAceitas = false;
-        $objMdPetIntDestRN = new MdPetIntRelDestinatarioRN();
-        $objMdPetIntAceiteRN = new MdPetIntAceiteRN();
-        $objContato = $this->retornaObjContatoIdUsuarioConectado(array(SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()));
-        $idContato = $objContato->getNumIdContato();
-        $qtdIntimacoes = count($arrIntimacoes);
+        if (!$arrIntimacoes) {
+            return null;
+        }
 
+        $objContato = $this->retornaObjContatoIdUsuarioConectado([SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()]);
         $objMdPetIntDestDTO = new MdPetIntRelDestinatarioDTO();
+        $objMdPetIntDestDTO->setNumIdMdPetIntimacao($arrIntimacoes, InfraDTO::$OPER_IN);
+        $objMdPetIntDestDTO->setNumIdContatoParticipante($objContato->getNumIdContato());
+        $objMdPetIntDestDTO->retNumIdMdPetIntRelDestinatario();
+        $objMdPetIntDestDTO->retNumIdContato();
+        $objMdPetIntDestDTO->retDblIdProtocolo();
+        // Essas projeções preservam os JOINs da seleção de destinatários.
+        $objMdPetIntDestDTO->retDblIdDocumento();
+        $objMdPetIntDestDTO->retStrNomeContato();
+        $arrDestinatarios = (new MdPetIntRelDestinatarioRN())->listar($objMdPetIntDestDTO);
+        if (!$arrDestinatarios) {
+            return null;
+        }
 
-        if (count($arrIntimacoes) > 0) {
-        	
-            $objMdPetIntDestDTO->setNumIdMdPetIntimacao($arrIntimacoes, InfraDTO::$OPER_IN);
-            $objMdPetIntDestDTO->setNumIdContatoParticipante($idContato);
-            $objMdPetIntDestDTO->retNumIdMdPetIntRelDestinatario();
-            $objMdPetIntDestDTO->retDthDataCadastro();
-            $objMdPetIntDestDTO->retNumIdMdPetIntRelDestinatario();
-            $objMdPetIntDestDTO->retStrSinPessoaJuridica();
-            $objMdPetIntDestDTO->retNumIdContato();
-            $objMdPetIntDestDTO->retStrCnpjContato();
-            $objMdPetIntDestDTO->retDblIdDocumento();
-            $objMdPetIntDestDTO->retStrNomeContato();
-            $objMdPetIntDestDTO->retDblIdProtocolo();
+        $arrIdDestinatarios = array_unique(InfraArray::converterArrInfraDTO($arrDestinatarios, 'IdMdPetIntRelDestinatario'));
+        $qntDestinatario = count($arrIdDestinatarios);
+        $objMdPetIntAceiteDTO = new MdPetIntAceiteDTO();
+        $objMdPetIntAceiteDTO->setNumIdMdPetIntRelDestinatario($arrIdDestinatarios, InfraDTO::$OPER_IN);
+        if ($this->contar($objMdPetIntAceiteDTO) != $qntDestinatario) {
+            return ['todasAceitas' => false, 'qntDestinatario' => $qntDestinatario];
+        }
 
-            $count = $objMdPetIntDestRN->contar($objMdPetIntDestDTO);
-            $objMdPetIntRelDestDTO = $objMdPetIntDestRN->listar($objMdPetIntDestDTO);
-            $mdPetVinculoRN = new MdPetVinculoRN();
-            $objMdPetIntRelDestDTOTratado = $objMdPetIntRelDestDTO;
-            $removerRevogado = false;
-            $arrObjDestinatariosIntimacoesCopia = $objMdPetIntRelDestDTO;
-            $arrObjDestinatarios = array();
-            $arrObjDestinatariosUnicosIntimacao = array();
-            $arrObjDestinatariosUnicosIntimacaoComProcuracao = array();
-            $qtdDestinatariosIntimacao = 0;
-            
-            foreach ($objMdPetIntRelDestDTOTratado as $chave => $itemObjMdPetIntRelDestDTOTratado) {
-                $mdPetVincRepresentantRN = new MdPetVincRepresentantRN();
-                $arrProcuracoesAtivasDestinatario = $mdPetVincRepresentantRN->retornarProcuradoresComPoderCumprirResponder($itemObjMdPetIntRelDestDTOTratado->getNumIdContato(), $itemObjMdPetIntRelDestDTOTratado->getDblIdProtocolo(), $itemObjMdPetIntRelDestDTOTratado->getNumIdContato());
-                if (!empty($arrProcuracoesAtivasDestinatario)) {
-                    $arrObjDestinatarios[$chave]['objeto'] = $itemObjMdPetIntRelDestDTOTratado;
-                    $arrObjDestinatarios[$chave]['procuracoes'] = $arrProcuracoesAtivasDestinatario;
-                    if (!key_exists($itemObjMdPetIntRelDestDTOTratado->getNumIdMdPetIntRelDestinatario(), $arrObjDestinatariosUnicosIntimacaoComProcuracao)) {
-                        $arrObjDestinatariosUnicosIntimacaoComProcuracao[$itemObjMdPetIntRelDestDTOTratado->getNumIdMdPetIntRelDestinatario()] = $itemObjMdPetIntRelDestDTOTratado;
-                    }
-                }
-                if (!key_exists($itemObjMdPetIntRelDestDTOTratado->getNumIdMdPetIntRelDestinatario(), $arrObjDestinatariosUnicosIntimacao)) {
-                    $arrObjDestinatariosUnicosIntimacao[$itemObjMdPetIntRelDestDTOTratado->getNumIdMdPetIntRelDestinatario()] = $itemObjMdPetIntRelDestDTOTratado;
-                    $qtdDestinatariosIntimacao++;
-                }
-            }
-            if ($count > 0) {
-                $arrIntRelDest = InfraArray::converterArrInfraDTO($objMdPetIntRelDestDTOTratado, 'IdMdPetIntRelDestinatario');
-                if ($arrIntRelDest) {
-                    $objMdPetIntAceiteDTO = new MdPetIntAceiteDTO();
-                    $objMdPetIntAceiteDTO->setNumIdMdPetIntRelDestinatario($arrIntRelDest, InfraDTO::$OPER_IN);
-                    $objMdPetIntAceiteDTO->retNumIdMdPetIntAceite();
-
-                    $countAceites = $objMdPetIntAceiteRN->contar($objMdPetIntAceiteDTO);
-                } else {
-                    $countAceites = 0;
-                }
-
-                $todasAceitas = false;
-                $qntDestinatarioAntes = count($arrObjDestinatariosUnicosIntimacaoComProcuracao);
-                $qntDestinatario = count($arrObjDestinatariosUnicosIntimacao);
-                if($qntDestinatarioAntes > 0) {
-                //     $todasAceitas = ($countAceites == $qntDestinatario && $qntDestinatarioAntes == $qntDestinatario);
-                // } else {
-                    $todasAceitas = ($countAceites == $qntDestinatario);
-                }
-
-                $retorno = array('todasAceitas' => $todasAceitas, 'qntDestinatario' => $qntDestinatario);
+        $objRepresentanteRN = new MdPetVincRepresentantRN();
+        foreach ($arrDestinatarios as $objDestinatario) {
+            $numIdContato = $objDestinatario->getNumIdContato();
+            if ($objRepresentanteRN->retornarProcuradoresComPoderCumprirResponder($numIdContato, $objDestinatario->getDblIdProtocolo(), $numIdContato)) {
+                return ['todasAceitas' => true, 'qntDestinatario' => $qntDestinatario];
             }
         }
-        return $retorno;
+
+        return ['todasAceitas' => false, 'qntDestinatario' => $qntDestinatario];
     }
 
 
@@ -1503,7 +1471,7 @@ class MdPetIntAceiteRN extends InfraRN
                 $objUnidadeDTO = $unidadeRN->consultarRN0125($unidadeDTO);
 
                 $arrAtividadeDTO = [];
-                if ($objUnidadeDTO->getStrSinAtivo() == 'S' && $objUnidadeDTO->getStrSinEnvioProcesso() == 'S') {
+                if ($objUnidadeDTO->getStrSinAtivo() == 'S') {
                     $arrAtividadeDTO = $objMdPetIntimacaoRN->verificarUnidadeAberta(array($objProcedimentoDTO, $objUnidadeDTO->getNumIdUnidade()));
                 }
 

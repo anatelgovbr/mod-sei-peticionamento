@@ -84,6 +84,17 @@ class MdPetIntegracaoRN extends InfraRN
         return $arrRetorno;
     }
 
+    /**
+     * Lê um texto da resposta da Receita sem os espaços de preenchimento das pontas, que o SOAP mantém. Sem o dado, devolve null.
+     *
+     * @param array<string, mixed> $consulta resposta da Receita
+     */
+    private function lerTextoSemPreenchimento(array $consulta, ?string $strCaminho): ?string
+    {
+        $varValor = $this->objCliente->lerDado($consulta, $strCaminho);
+        return $varValor === null ? null : trim((string) $varValor);
+    }
+
     protected function atualizaContatoCNPJMedianteConsultaReceitaWSConectado($consulta, $arrSaidaWS){
 
         $idUsuarioPet = (new MdPetIntUsuarioRN())->getObjUsuarioPeticionamento(true);
@@ -93,11 +104,11 @@ class MdPetIntegracaoRN extends InfraRN
 
         $dadosPJ = [
             'cnpj'              => $this->objCliente->lerDado($consulta, $arrSaidaWS['cnpjEmpresa']),
-            'nome'              => $this->objCliente->lerDado($consulta, $arrSaidaWS['razaoSocial']),
-            'endereco'          => $this->objCliente->lerDado($consulta, $arrSaidaWS['logradouro']) . ', ' . $this->objCliente->lerDado($consulta, $arrSaidaWS['numero']),
-            'bairro'            => $this->objCliente->lerDado($consulta, $arrSaidaWS['bairro']),
+            'nome'              => $this->lerTextoSemPreenchimento($consulta, $arrSaidaWS['razaoSocial']),
+            'endereco'          => $this->lerTextoSemPreenchimento($consulta, $arrSaidaWS['logradouro']) . ', ' . $this->lerTextoSemPreenchimento($consulta, $arrSaidaWS['numero']),
+            'bairro'            => $this->lerTextoSemPreenchimento($consulta, $arrSaidaWS['bairro']),
             'cep'               => MdPetDataUtils::formatCep($this->objCliente->lerDado($consulta, $arrSaidaWS['cep'])),
-            'complemento'       => $this->objCliente->lerDado($consulta, $arrSaidaWS['complemento']),
+            'complemento'       => $this->lerTextoSemPreenchimento($consulta, $arrSaidaWS['complemento']),
             'id_cidade'         => $dadosCidade['idCidade'],
             'id_uf'             => $dadosCidade['idUF'],
             'id_pais'           => $dadosCidade['idPais'],

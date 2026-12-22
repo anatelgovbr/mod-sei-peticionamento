@@ -84,7 +84,9 @@ $strLinkAjaxContato = SessaoSEIExterna::getInstance()->assinarLink('controlador_
 $strSelExtensoesPrin = MdPetExtensoesArquivoINT::recuperaExtensoes(null, null, null, 'S');
 $strSelExtensoesComp = MdPetExtensoesArquivoINT::recuperaExtensoes(null, null, null, 'N');
 
-$strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_validar_documento_principal');
+$strContextoDocPrincipal = '&' . MdPetDocPrincipalINT::PARAMETRO . '=' . $strTentativaDocPrincipal;
+$strTipoPeticionamento = '&id_tipo_procedimento=' . (int) $objTipoProcDTO->getNumIdTipoProcessoPeticionamento();
+$strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_validar_documento_principal' . $strTipoPeticionamento . $strContextoDocPrincipal);
 
 ?>
 
@@ -572,8 +574,8 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
         //se nao for o "Principal", resetar a seleção da combo "Tipo"
         if (numero != '1') {
             document.getElementById('tipoDocumento' + complemento).options[0].selected = 'selected';
-            document.querySelector('select[name="hipoteseLegal' + numero + '"]').removeAttribute("disabled");
-            document.querySelector('select[name="nivelAcesso' + numero + '"]').removeAttribute("disabled");
+            document.querySelector('select[name="hipoteseLegal' + numero + '"]')?.removeAttribute("disabled");
+            document.querySelector('select[name="nivelAcesso' + numero + '"]')?.removeAttribute("disabled");
         }
 
         cbTipoConferencia.options[0].selected = 'selected';
@@ -616,27 +618,67 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
         }
     }
 
-    function abrirJanelaDocumento() {
+    let janelaDocumentoPrincipal;
+    let saindoAposEfetivacao = false;
 
-        // apontar para formulario aqui
-	    <?php
-	
-	    $linkEditor = PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_editor_montar&id_serie=' . $objTipoProcDTO->getNumIdSerie()));
-	
-	    if ($objTipoProcDTO->getStrSinDocFormulario() == 'S') {
-		    $linkEditor = PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_formulario_gerar&id_serie=' . $objTipoProcDTO->getNumIdSerie()));
-	    }
-	
-	    ?>
+    function avisarPerdaDeDados(evento) {
+        evento.preventDefault();
+        evento.returnValue = true;
+    }
 
-        var janelaEditor = infraAbrirJanela('', 'janelaEditor_<?=SessaoSEIExterna::getInstance()->getNumIdUsuarioExterno()?>', infraClientWidth(), infraClientHeight(), 'location=0,status=0,resizable=1,scrollbars=1', false);
+    function marcarPreenchimentoPeticionamento() {
+        if (!saindoAposEfetivacao) {
+            window.addEventListener('beforeunload', avisarPerdaDeDados);
+        }
+    }
 
-        if (janelaEditor.location == 'about:blank') {
-            janelaEditor.location.href = '<?=$linkEditor?>';
+    function marcarSaidaAposEfetivacao() {
+        window.removeEventListener('beforeunload', avisarPerdaDeDados);
+        saindoAposEfetivacao = true;
+    }
+
+    document.querySelector('.infraAreaGlobal').addEventListener('input', function (evento) {
+        if (evento.isTrusted && evento.target.matches('input, textarea, select:not(#selInteressados)')) {
+            marcarPreenchimentoPeticionamento();
+        }
+    });
+
+    window.addEventListener('message', function (evento) {
+        if (janelaDocumentoPrincipal && evento.source === janelaDocumentoPrincipal &&
+            evento.origin === window.location.origin && evento.data === 'md_pet_documento_principal_alterado') {
+            marcarPreenchimentoPeticionamento();
+        }
+    });
+
+    window.addEventListener('pagehide', function () {
+        if (saindoAposEfetivacao) {
+            saindoAposEfetivacao = false;
+            return;
         }
 
-        janelaEditor.focus();
+        if (janelaDocumentoPrincipal && !janelaDocumentoPrincipal.closed) {
+            janelaDocumentoPrincipal.close();
+        }
+    });
 
+    function abrirJanelaDocumento() {
+        if (janelaDocumentoPrincipal && !janelaDocumentoPrincipal.closed) {
+            janelaDocumentoPrincipal.focus();
+            return;
+        }
+
+        <?php
+        $strAcaoDocumento = $objTipoProcDTO->getStrSinDocFormulario() === 'S' ? 'md_pet_formulario_gerar' : 'md_pet_editor_montar';
+        $strLinkEditor = SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=' . $strAcaoDocumento . '&id_serie=' . (int) $objTipoProcDTO->getNumIdSerie() . $strContextoDocPrincipal);
+        ?>
+        janelaDocumentoPrincipal = infraAbrirJanela(
+            <?= json_encode($strLinkEditor, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            'janelaEditor_<?= $strTentativaDocPrincipal ?>', infraClientWidth(), infraClientHeight(),
+            'location=0,status=0,resizable=1,scrollbars=1', false
+        );
+        if (!janelaDocumentoPrincipal) {
+            alert('Permita a abertura da janela do Documento Principal para continuar.');
+        }
     }
 
     function receberInteressado(arrDadosInteressado, InteressadoCustomizado) {
@@ -681,6 +723,7 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
             arrDadosInteressado[2],
             nomeInteressadoTratado,
             '']);
+        marcarPreenchimentoPeticionamento();
         if (InteressadoCustomizado != "" || strUsuarioLogado == arrDadosInteressado[4]) {
 
             objTabelaInteressado.adicionarAcoes(
@@ -1039,23 +1082,24 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
         //caso nao tenha conteudo obrigar usuario a informar
         else {
 
-            var conteudoDocumento = "";
-
             $.ajax({
-                url: "<?=PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_validar_documento_principal'))?>",
+                url: <?= json_encode($strLinkAjaxChecarConteudoDocumento, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
                 type: "POST",
                 async: false,
-                success: function (data, textStatus, jqXHR) {
-                    conteudoDocumento = data;
-                    if (data == '') {
-                        alert("O documento principal deste tipo de peticionamento possui modelo previamente definido e deve ser editado diretamente no sistema. Para continuar o peticionamento, antes é necessário acessar o Editor do SEI no link 'clique aqui para editar conteúdo' em frente ao campo Documento Principal, preencher apenas os campos pertinentes com os dados da demanda e clicar no botão 'Salvar' no canto superior esquerdo do Editor.");
-                        return;
-                    } else {
+                success: function (data) {
+                    if (data === 'validado') {
                         DocPrincipalValidado = true;
+                    } else if (data === '') {
+                        alert("O documento principal deste tipo de peticionamento possui modelo previamente definido e deve ser editado diretamente no sistema. Para continuar o peticionamento, antes é necessário acessar o Editor do SEI no link 'clique aqui para editar conteúdo' em frente ao campo Documento Principal, preencher apenas os campos pertinentes com os dados da demanda e clicar no botão 'Salvar' no canto superior esquerdo do Editor.");
+                    } else {
+                        alert('Erro ao validar documento principal.');
                     }
-
                 },
                 error: function (jqXHR, textStatus, errorThrown) {
+                    if (jqXHR.status === 409) {
+                        alert(<?= json_encode(MdPetDocPrincipalINT::MSG_TENTATIVA_INVALIDA) ?>);
+                        return;
+                    }
                     alert('Erro ao validar documento principal.');
                     console.log('Erro' + textStatus);
                     return;
@@ -1207,7 +1251,7 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
             document.getElementById('txtEspecificacao'),
             '<?= PaginaSEIExterna::getInstance()->formatarParametrosJavaScript(PeticionamentoIntegracao::MSG_XSS_ESPECIFICACAO, false) ?>'
         )) {
-            parent.infraAbrirJanelaModal('<?=PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?id_tipo_procedimento=' . $_GET['id_tipo_procedimento'] . '&acao=peticionamento_usuario_externo_concluir&tipo_selecao=2'))?>',
+            parent.infraAbrirJanelaModal('<?=PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=peticionamento_usuario_externo_concluir&tipo_selecao=2' . $strTipoPeticionamento . $strContextoDocPrincipal))?>',
                 800,
                 520,
                 '', //options
@@ -1534,6 +1578,9 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
 
         <?php if( $objTipoProcDTO->getStrSinIIIndicacaoDiretaContato() == 'S') { ?>
         objLupaInteressados = new infraLupaSelect('selInteressados', 'hdnInteressados', '<?=$strLinkInteressadosSelecao?>');
+        new MutationObserver(marcarPreenchimentoPeticionamento).observe(document.getElementById('selInteressados'), {
+            childList: true, subtree: true
+        });
 
         objAutoCompletarInteressado = new infraAjaxAutoCompletar('hdnIdInteressado', 'txtInteressado', '<?=$strLinkAjaxInteressado?>');
         objAutoCompletarInteressado.limparCampo = true;
@@ -1714,6 +1761,7 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
                 var tipoConferencia = document.getElementById('TipoConferenciaPrincipal').value;
 
                 objTabelaDocPrincipal.adicionar([nome, dataHora, tamanhoFormatado, documento, nivelAcesso, hipoteseLegal, formatoDocumento, tipoConferencia, nomeUpload, cbTpoPrincipal.value, strComplemento, formatoDocumentoLbl, '']);
+                marcarPreenchimentoPeticionamento();
 
                 var strHashPrincipal = document.getElementById('hdnDocPrincipal').value;
                 var arrHashPrincipal = strHashPrincipal.split('±');
@@ -1879,6 +1927,7 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
             var tipoConferencia = document.getElementById('TipoConferenciaEssencial').value;
 
             objTabelaDocEssencial.adicionar([nome, dataHora, tamanhoFormatado, documento, nivelAcesso, hipoteseLegal, formatoDocumento, tipoConferencia, nomeUpload, cbTpoEssencial.value, strComplemento, formatoDocumentoLbl, '']);
+            marcarPreenchimentoPeticionamento();
 
             var strHashEssencial = document.getElementById('hdnDocEssencial').value;
             var arrHashEssencial = strHashEssencial.split('±');
@@ -1897,7 +1946,6 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
                 true);
 
             document.getElementById("fileArquivoEssencial").value = '';
-            $(document).find('#ifrProgressofrmDocumentosEssenciais').hide();
             limparCampoUpload('2');
 
             var table = document.getElementById("tbDocumentoEssencial");
@@ -2039,6 +2087,7 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
             var tipoConferencia = document.getElementById('TipoConferenciaComplementar').value;
 
             objTabelaDocComplementar.adicionar([nome, dataHora, tamanhoFormatado, documento, nivelAcesso, hipoteseLegal, formatoDocumento, tipoConferencia, nomeUpload, cbTpoComplementar.value, strComplemento, formatoDocumentoLbl, '']);
+            marcarPreenchimentoPeticionamento();
 
             var strHashComplementar = document.getElementById('hdnDocComplementar').value;
             var arrHashComplementar = strHashComplementar.split('±');
@@ -2056,7 +2105,6 @@ $strLinkAjaxChecarConteudoDocumento = SessaoSEIExterna::getInstance()->assinarLi
                 true);
 
             document.getElementById("fileArquivoComplementar").value = '';
-            $(document).find('#ifrProgressofrmDocumentosComplementares').hide();
             limparCampoUpload('3');
 
             var table = document.getElementById("tbDocumentoComplementar");

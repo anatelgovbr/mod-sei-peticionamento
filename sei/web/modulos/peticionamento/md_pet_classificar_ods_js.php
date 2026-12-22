@@ -1,3 +1,4 @@
+<?php ?>
 <script type="text/javascript">
     function inicializar() {
         atualizarObjetivosAtivos();
@@ -201,6 +202,7 @@
     }
 
     function salvarMetasSessao() {
+        window.parent.marcarPreenchimentoPeticionamento?.();
 
         var url = '<?= SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=md_pet_ods_salvar_metas_selecionadas_sessao_ajax'); ?>';
         var params = {};

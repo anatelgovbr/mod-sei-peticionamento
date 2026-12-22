@@ -127,27 +127,6 @@ class MdPetContatoINT extends ContatoINT
         return $arrObjContextoContatoDTO;
     }
 
-    public static function getContatosNomeAutoComplete($strPalavrasPesquisa)
-    {
-
-        foreach ($strPalavrasPesquisa as $i => $usuarios) {
-
-            $contatoIntimacao = MdPetContatoINT::getDadosContatos($usuarios->getNumIdContato(), $_GET['id_documento'], false);
-
-            if ($contatoIntimacao['Intimacao'] == 0) {
-
-                $objContextoContatoDTO = new ContatoDTO();
-                $objContextoContatoDTO->retTodos();
-                $objContextoContatoDTO->setNumIdContato($usuarios->getNumIdContato());
-
-                $objContatoRN = new ContatoRN();
-                $arrContextoContatoDTO[$i] = $objContatoRN->consultarRN0324($objContextoContatoDTO);
-            }
-
-        }
-        return $arrContextoContatoDTO;
-    }
-
     public static function getContatosNomeAutoCompletePF($strPalavrasPesquisa)
     {
 

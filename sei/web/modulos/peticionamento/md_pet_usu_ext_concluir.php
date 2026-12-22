@@ -20,10 +20,6 @@ function removerAtributosPagina(){
 		SessaoSEIExterna::getInstance()->removerAtributo('arrIdAnexoComplementar');
 	}
 
-	if( SessaoSEIExterna::getInstance()->isSetAtributo('docPrincipalConteudoHTML') ){
-		SessaoSEIExterna::getInstance()->removerAtributo('docPrincipalConteudoHTML');
-	}
-
 	if( SessaoSEIExterna::getInstance()->isSetAtributo('idDocPrincipalGerado') ){
 		SessaoSEIExterna::getInstance()->removerAtributo('idDocPrincipalGerado');
 	}
@@ -50,6 +46,7 @@ function excluirArquivosUploadTemp(){
 
 }
 
+$bolTentativaValida = false;
 try {
 
   require_once dirname(__FILE__).'/../../SEI.php';
@@ -63,7 +60,8 @@ try {
   //////////////////////////////////////////////////////////////////////////////
   PaginaSEIExterna::getInstance()->setTipoPagina( InfraPagina::$TIPO_PAGINA_SIMPLES );
   SessaoSEIExterna::getInstance()->validarLink();
-  SessaoSEIExterna::getInstance()->validarPermissao($_GET['acao']);
+  $strAcao = PaginaSEI::GET('acao');
+  SessaoSEIExterna::getInstance()->validarPermissao($strAcao);
 
   //=====================================================
   //INICIO - VARIAVEIS PRINCIPAIS E LISTAS DA PAGINA
@@ -77,7 +75,7 @@ try {
   //=====================================================
   //FIM - VARIAVEIS PRINCIPAIS E LISTAS DA PAGINA
   //=====================================================
-  switch($_GET['acao']){
+  switch($strAcao){
 
   	case 'peticionamento_usuario_externo_assinar':
 
@@ -86,6 +84,15 @@ try {
   		break;
 
   	case 'peticionamento_usuario_externo_concluir':
+        $strTentativaDocPrincipal = PaginaSEI::GET(MdPetDocPrincipalINT::PARAMETRO);
+        $idTipoProc = PaginaSEI::GET('id_tipo_procedimento');
+        try {
+            $conteudoDocPrincipal = MdPetDocPrincipalINT::obterConteudoParaAssinatura($strTentativaDocPrincipal, $idTipoProc, true);
+        } catch (InfraException $e) {
+            MdPetDocPrincipalINT::exibirRecusa($e);
+            return;
+        }
+        $bolTentativaValida = true;
 
 		$objMdPetProcessoRN = new MdPetProcessoRN();
   		$strTitulo = 'Concluir Peticionamento - Assinatura Eletrônica';
@@ -108,14 +115,12 @@ try {
 
   		if( isset( $_POST['pwdsenhaSEI'] ) ){
 
-  			//documento montado no editor rico do SEI
-  			if( SessaoSEIExterna::getInstance()->isSetAtributo('docPrincipalConteudoHTML') ){
-  				$_POST['docPrincipalConteudoHTML'] = SessaoSEIExterna::getInstance()->getAtributo('docPrincipalConteudoHTML');
-  			}
-
-  			//obtendo a unidade de abertura do processo
-  			$idTipoProc = $_POST['id_tipo_procedimento'];
-
+            $_POST[MdPetDocPrincipalINT::PARAMETRO] = $strTentativaDocPrincipal;
+            $_POST['id_tipo_procedimento'] = $idTipoProc;
+            unset($_POST['docPrincipalConteudoHTML']);
+            if ($conteudoDocPrincipal !== null) {
+                $_POST['docPrincipalConteudoHTML'] = $conteudoDocPrincipal;
+            }
 
   			//obtendo a unidade do tipo de processo selecionado - Pac 10 - pode ser uma ou MULTIPLAS unidades selecionadas
   			$objMdPetRelTpProcessoUnidDTO = new MdPetRelTpProcessoUnidDTO();
@@ -283,6 +288,7 @@ try {
 
 				// Pega o ID do recibo
 				$idRecibo = $arrDadosProcessoComRecibo[0]->getNumIdReciboPeticionamento();
+				MdPetDocPrincipalINT::encerrar($strTentativaDocPrincipal);
 
 				// Realizar classificacao da metas ODS do processo
 				if( PeticionamentoIntegracao::verificaSeModIAVersaoMinima() && PeticionamentoIntegracao::permitirClassificacaoODSUsuarioExterno()){
@@ -298,6 +304,7 @@ try {
 				$urlAssinada = SessaoSEIExterna::getInstance()->assinarLink( $url );
 
 				echo "<script>";
+				echo "window.parent.marcarSaidaAposEfetivacao?.();";
 				echo "window.parent.location = '" . $urlAssinada . "';";
 				echo " window.parent.focus();";
 				echo " window.close();";
@@ -315,22 +322,11 @@ try {
   }
 
 }catch(Exception $e){
-
-	if( SessaoSEIExterna::getInstance()->isSetAtributo('arrIdAnexoPrincipal') ){
-		SessaoSEIExterna::getInstance()->removerAtributo('arrIdAnexoPrincipal');
-	}
-
-	if( SessaoSEIExterna::getInstance()->isSetAtributo('arrIdAnexoEssencial') ){
-		SessaoSEIExterna::getInstance()->removerAtributo('arrIdAnexoEssencial');
-	}
-
-	if( SessaoSEIExterna::getInstance()->isSetAtributo('arrIdAnexoComplementar') ){
-		SessaoSEIExterna::getInstance()->removerAtributo('arrIdAnexoComplementar');
-	}
-
-	if( SessaoSEIExterna::getInstance()->isSetAtributo('idDocPrincipalGerado') ){
-		SessaoSEIExterna::getInstance()->removerAtributo('idDocPrincipalGerado');
-	}
+    if ($bolTentativaValida) {
+        foreach (['arrIdAnexoPrincipal', 'arrIdAnexoEssencial', 'arrIdAnexoComplementar', 'idDocPrincipalGerado'] as $strAtributo) {
+            SessaoSEIExterna::getInstance()->removerAtributo($strAtributo);
+        }
+    }
 
     PaginaSEIExterna::getInstance()->processarExcecao(MdPetExcecaoINT::converter($e));
 }
@@ -357,7 +353,7 @@ $arrComandos[] = '<button tabindex="-1" type="button" accesskey="a" name="Assina
 $arrComandos[] = '<button tabindex="-1" type="button" accesskey="c" name="btnFechar" value="Fechar" onclick="infraFecharJanelaModal()" class="infraButton">Fe<span class="infraTeclaAtalho">c</span>har</button>';
 ?>
 <form id="frmConcluir" method="post" onsubmit="return assinar();"
-      action="<?=PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?id_tipo_procedimento=' . $_GET['id_tipo_procedimento'] .'&acao='.$_GET['acao'].'&acao_origem='.$_GET['acao']))?>">
+      action="<?=PaginaSEIExterna::getInstance()->formatarXHTML(SessaoSEIExterna::getInstance()->assinarLink('controlador_externo.php?acao=peticionamento_usuario_externo_concluir&acao_origem=peticionamento_usuario_externo_concluir&id_tipo_procedimento=' . $idTipoProc . '&' . MdPetDocPrincipalINT::PARAMETRO . '=' . $strTentativaDocPrincipal))?>">
 <?
 PaginaSEIExterna::getInstance()->montarBarraComandosSuperior($arrComandos);
 PaginaSEIExterna::getInstance()->abrirAreaDados('auto');
@@ -422,7 +418,7 @@ PaginaSEIExterna::getInstance()->abrirAreaDados('auto');
     <input type="hidden" id="hipoteseLegalDocEssencial" name="hipoteseLegalDocEssencial" />
     <input type="hidden" id="hipoteseLegalDocComplementar" name="hipoteseLegalDocComplementar" />
 
-    <input type="hidden" id="id_tipo_procedimento" name="id_tipo_procedimento" value="<?= $_GET['id_tipo_procedimento'] ?>" />
+    <input type="hidden" id="id_tipo_procedimento" name="id_tipo_procedimento" value="<?= (int) $idTipoProc ?>" />
 
     <!-- Listas de documentos principais (se for externo), essencial e complementar -->
     <input type="hidden" id="hdnDocPrincipal" name="hdnDocPrincipal" />

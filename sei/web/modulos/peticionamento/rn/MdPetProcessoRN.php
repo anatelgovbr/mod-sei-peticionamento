@@ -72,6 +72,7 @@ class MdPetProcessoRN extends InfraRN {
         // e precisa ficar restrito a pasta temporaria.
         $this->validarConteudoDocumentoPrincipal( $arrParametros );
         $this->validarLocalizacaoArquivosPeticionamento( $arrParametros );
+        LimiteSEI::getInstance()->configurarNivel3();
         $this->validarXssPeticionamento( $arrParametros );
 
         FeedSEIProtocolos::getInstance()->setBolAcumularFeeds(true);
@@ -238,6 +239,7 @@ class MdPetProcessoRN extends InfraRN {
 	 * Garante que os arquivos do peticionamento apontam para a pasta temporaria do SEI, mesma regra de
 	 * AnexoRN::cadastrarRN0172. O nome do arquivo temporario vem do formulario e e usado na leitura
 	 * (processarStringAnexos) e na exclusao dos temporarios apos o peticionamento (md_pet_usu_ext_concluir.php).
+	 * O arquivo tambem precisa ter sido enviado pela propria sessao externa (RT-PET-042).
 	 *
 	 * @param array $arrParametros
 	 * @return void
@@ -254,6 +256,10 @@ class MdPetProcessoRN extends InfraRN {
 			foreach( PaginaSEI::getInstance()->getArrItensTabelaDinamica( $arrParametros[$strCampo] ) as $anexo ){
 				if( realpath( dirname( DIR_SEI_TEMP . '/' . $anexo[8] ) ) !== realpath( DIR_SEI_TEMP ) ){
 					( new InfraException() )->lancarValidacao('Anexo ' . $anexo[0] . ' com localização inválida.');
+				}
+				// RT-PET-042: o arquivo precisa ter sido enviado por esta sessão externa
+				if( !PeticionamentoIntegracao::isArquivoUploadExternoRegistrado( (string) $anexo[8] ) ){
+					( new InfraException() )->lancarValidacao( PeticionamentoIntegracao::MSG_ARQUIVO_INDISPONIVEL );
 				}
 			}
 		}
@@ -409,6 +415,10 @@ class MdPetProcessoRN extends InfraRN {
 			$objMdPetTipoProcessoDTO->setNumIdTipoProcessoPeticionamento( $idTipoProc );
 			$objTipoProcRN = new MdPetTipoProcessoRN();
 			$objMdPetTipoProcessoDTO = $objTipoProcRN->listar( $objMdPetTipoProcessoDTO );
+			if ($objMdPetTipoProcessoDTO === []) {
+				(new InfraException())->lancarValidacao(MdPetDocPrincipalINT::MSG_TENTATIVA_INVALIDA);
+			}
+			MdPetDocPrincipalINT::validarGeracao($arrParametros, $objMdPetTipoProcessoDTO[0]);
 			$txtTipoProcessoEscolhido = $objMdPetTipoProcessoDTO[0]->getStrNomeProcesso();
 
 			//=============================================================================================================

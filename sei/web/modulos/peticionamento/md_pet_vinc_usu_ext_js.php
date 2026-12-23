@@ -65,7 +65,7 @@ $strLinkUploadArquivo = SessaoSEIExterna::getInstance()->assinarLink('controlado
         $("#txtNumeroCpfResponsavelAlt").val($("#txtNumeroCpfResponsavel").val());
         
         if ("<?= $captchaValidado ?>" == '3') {
-            if ("<?= $semWS ?>" == '1') {
+            if (stWebservice == 'false') {
                 carregarTelaNovoCnpj();
             } else {
                 consultarDadosReceita();
@@ -427,6 +427,12 @@ $strLinkUploadArquivo = SessaoSEIExterna::getInstance()->assinarLink('controlado
 
     function buscarDadosReceita() {
 
+        function avisarIndisponibilidade() {
+            alert('O serviço de consulta à Receita Federal para validação do Responsável Legal está temporariamente indisponível. Tente novamente mais tarde.');
+        }
+
+        $('#hdnIsCnpjValidado').val('0');
+        $('#stDeclaracao, #informacaoPJ, #informacaoPJ_BR, #fieldDocumentos, #fieldDocumentos_BR, #fieldUsuarioProcuracao, #fieldUsuarioProcuracao_BR').hide();
         $("#txtRazaoSocialWsdl").val('');
 
         $.ajax({
@@ -439,22 +445,16 @@ $strLinkUploadArquivo = SessaoSEIExterna::getInstance()->assinarLink('controlado
             data: {
                 'txtNumeroCnpj': $("#txtNumeroCnpj").val()
             },
-            error: function(dados) {
-                console.log(dados);
+            error: function() {
                 infraOcultarAviso();
+                avisarIndisponibilidade();
             },
             success: function(data) {
 
                 infraOcultarAviso();
-                var nomeCidade = $('nomeCidade', data).text();
-                var idCidade = $('selCidade', data).text();
-                createOptionCidade(idCidade, nomeCidade);
-
-                $("#txtRazaoSocialWsdl").val($('txtRazaoSocial', data).text());
-
-                var success = $.trim($('success', data).text()).length;
-                var txtSuccess = $.trim($('success', data).text());
-                if (success > 0) {
+                var dadosPJ = $(data).children('dados-pj');
+                var txtSuccess = $.trim(dadosPJ.children('success').text());
+                if (txtSuccess) {
 
                     var message = $.trim($('msg', data).text());
                     
@@ -470,7 +470,10 @@ $strLinkUploadArquivo = SessaoSEIExterna::getInstance()->assinarLink('controlado
                                 '', //options
                                 true); //modal
                             return false;
-                        } else if (message.length > 0) {
+                        } else if (!message || message.startsWith('Erro na consulta:')) {
+                            avisarIndisponibilidade();
+                            return false;
+                        } else {
                             alert(message);
                         }
                     }
@@ -482,9 +485,17 @@ $strLinkUploadArquivo = SessaoSEIExterna::getInstance()->assinarLink('controlado
 
                 }
 
+                var razaoSocial = $.trim(dadosPJ.children('txtRazaoSocial').text());
+                if (!razaoSocial || !$.trim(dadosPJ.children('txtNumeroCpfResponsavel').text())) {
+                    avisarIndisponibilidade();
+                    return false;
+                }
+
+                createOptionCidade(dadosPJ.children('selCidade').text(), dadosPJ.children('nomeCidade').text());
+                $("#txtRazaoSocialWsdl").val(razaoSocial);
                 var valorCmpAppend = '';
 
-                $('dados-pj', data).children().each(function() {
+                dadosPJ.children().each(function() {
 
                     // console.log($(this)[0].tagName);
                     var idCampo = $(this)[0].localName;

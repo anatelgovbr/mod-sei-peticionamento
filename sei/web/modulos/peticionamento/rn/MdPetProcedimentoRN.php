@@ -431,7 +431,7 @@ class MdPetProcedimentoRN extends ProcedimentoRN {
 				}
 
 				$objMdPetIntimacaoRN = new MdPetIntimacaoRN();
-				$arrAtividadeDTO = $objMdPetIntimacaoRN->verificarUnidadeAberta( array($objProcedimentoDTO) );
+				$arrAtividadeDTO = $objMdPetIntimacaoRN->verificarUnidadeAberta([$objProcedimentoDTO, $objConcederCredencial->getNumIdUnidadeOrigem()]);
 				if (count($arrAtividadeDTO)==0){
 					// Usuário antes de tratamento de SIGILOSO
 					if ( is_numeric(SessaoSEI::getInstance()->getNumIdUsuario()) && is_numeric(SessaoSEI::getInstance()->getNumIdUnidadeAtual()) ){
